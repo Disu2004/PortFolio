@@ -73,92 +73,71 @@ const normalizeIpApiPayload = (data) => ({
   postal: data.zip,
   latitude: data.lat,
   longitude: data.lon,
-  connection: {
-    isp: data.isp,
-    org: data.org,
-    asn: data.as,
-  },
-  timezone: {
-    id: data.timezone,
-  },
+  isp: data.isp,
+  org: data.org,
+  asn: data.as,
+  timezone: data.timezone,
 });
 
-const fetchLocationData = async () => {
-  // 1. Primary: server-side proxy (/api/ip-location via Vite proxy in dev, Netlify Function in prod)
-  // calling ip-api.com accurately without HTTPS/Mixed-Content issues
+const fetchIpApi = async () => {
+  // Try server-side proxy first (works on both HTTP and HTTPS)
   try {
     const proxyRes = await fetchWithTimeout('/api/ip-location', 5000);
-    const contentType = proxyRes.headers.get('content-type') || '';
-    if (proxyRes.ok && contentType.includes('application/json')) {
+    const ct = proxyRes.headers.get('content-type') || '';
+    if (proxyRes.ok && ct.includes('application/json')) {
       const data = await proxyRes.json();
-      if (data && data.status === 'success') {
-        return normalizeIpApiPayload(data);
-      }
+      if (data && data.status === 'success') return normalizeIpApiPayload(data);
     }
-  } catch (error) {
-    console.warn('/api/ip-location proxy failed, trying fallback APIs:', error);
-  }
+  } catch { /* ignore */ }
 
-  // 2. Fallback on plain HTTP dev if proxy wasn't used
+  // Direct call only works on HTTP (no mixed-content)
   if (window.location.protocol === 'http:') {
     try {
-      const ipApiRes = await fetchWithTimeout(
+      const res = await fetchWithTimeout(
         'http://ip-api.com/json/?fields=status,continent,country,countryCode,regionName,city,zip,lat,lon,timezone,isp,org,as,query',
         5000
       );
-      if (ipApiRes.ok) {
-        const data = await ipApiRes.json();
-        if (data && data.status === 'success') {
-          return normalizeIpApiPayload(data);
-        }
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.status === 'success') return normalizeIpApiPayload(data);
       }
-    } catch (error) {
-      console.warn('Direct ip-api.com fetch failed:', error);
-    }
+    } catch { /* ignore */ }
   }
+  return null;
+};
 
-  // 3. HTTPS fallbacks
+const fetchIpWho = async () => {
   try {
-    const response = await fetchWithTimeout('https://ipwho.is/?output=json', 6000);
-    if (response.ok) {
-      const data = await response.json();
+    const res = await fetchWithTimeout('https://ipwho.is/?output=json', 6000);
+    if (res.ok) {
+      const data = await res.json();
       if (data && data.success !== false) {
-        return data;
-      }
-    }
-  } catch (error) {
-    console.warn('ipwho.is fetch failed:', error);
-  }
-
-  try {
-    const freeIpRes = await fetchWithTimeout('https://freeipapi.com/api/json', 6000);
-    if (freeIpRes.ok) {
-      const data = await freeIpRes.json();
-      if (data && data.ipAddress) {
         return {
-          ip: data.ipAddress,
+          ip: data.ip,
           continent: data.continent,
-          country: data.countryName,
-          country_code: data.countryCode,
-          region: data.regionName,
-          city: data.cityName,
-          postal: data.zipCode,
+          country: data.country,
+          country_code: data.country_code,
+          region: data.region,
+          city: data.city,
+          postal: data.postal,
           latitude: data.latitude,
           longitude: data.longitude,
-          timezone: {
-            id: Array.isArray(data.timeZones) ? data.timeZones[0] : undefined,
-          },
+          isp: data.connection?.isp,
+          org: data.connection?.org,
+          asn: data.connection?.asn,
+          timezone: data.timezone?.id,
         };
       }
     }
-  } catch (error) {
-    console.warn('freeipapi.com fetch failed:', error);
-  }
+  } catch { /* ignore */ }
+  return null;
+};
 
+const fetchIpApiCo = async () => {
   try {
-    const ipapiRes = await fetchWithTimeout('https://ipapi.co/json/', 6000);
-    if (ipapiRes.ok) {
-      const data = await ipapiRes.json();
+    const res = await fetchWithTimeout('https://ipapi.co/json/', 6000);
+    if (res.ok) {
+      const data = await res.json();
       if (data && !data.error) {
         return {
           ip: data.ip,
@@ -168,28 +147,33 @@ const fetchLocationData = async () => {
           region: data.region,
           city: data.city,
           postal: data.postal,
+          latitude: data.latitude,
+          longitude: data.longitude,
+          isp: data.org,
+          org: data.org,
+          asn: data.asn,
+          timezone: data.timezone,
           calling_code: data.country_calling_code,
           capital: data.country_capital,
           is_eu: data.in_eu,
-          latitude: data.latitude,
-          longitude: data.longitude,
-          connection: {
-            isp: data.org,
-            org: data.org,
-            asn: data.asn,
-          },
-          timezone: {
-            id: data.timezone,
-            utc: data.utc_offset,
-          },
         };
       }
     }
-  } catch (error) {
-    console.warn('ipapi.co fetch failed:', error);
-  }
+  } catch { /* ignore */ }
+  return null;
+};
 
-  return {};
+const fetchAllLocationData = async () => {
+  const [ipApi, ipWho, ipApiCo] = await Promise.allSettled([
+    fetchIpApi(),
+    fetchIpWho(),
+    fetchIpApiCo(),
+  ]);
+  return {
+    ipApi: ipApi.status === 'fulfilled' ? ipApi.value : null,
+    ipWho: ipWho.status === 'fulfilled' ? ipWho.value : null,
+    ipApiCo: ipApiCo.status === 'fulfilled' ? ipApiCo.value : null,
+  };
 };
 
 function App() {
@@ -204,8 +188,19 @@ function App() {
       os: getOS(ua),
     };
 
-    const sendEmail = (fields) => {
-      const mapsUrl = buildMapsUrl(fields.latitude, fields.longitude, fields.location);
+    fetchAllLocationData().then(({ ipApi, ipWho, ipApiCo }) => {
+      // Pick best available source for primary fields (ip-api > ipwho > ipapi.co)
+      const best = ipApi || ipWho || ipApiCo || {};
+
+      const locationLabel = [best.city, best.region, best.country]
+        .filter(Boolean)
+        .join(', ');
+
+      const mapsUrl = buildMapsUrl(best.latitude, best.longitude, locationLabel);
+
+      // Format each API's city/region for comparison
+      const loc = (d) => d ? `${d.city || '?'}, ${d.region || '?'}, ${d.country || '?'}` : 'Failed';
+      const coords = (d) => d ? `${d.latitude ?? '?'}, ${d.longitude ?? '?'}` : '—';
 
       const templateParams = {
         time: new Date().toLocaleString(),
@@ -213,50 +208,43 @@ function App() {
         ...deviceInfo,
         page: window.location.href,
         referrer: document.referrer || 'Direct',
-        ...fields,
+
+        // Primary fields (from best source)
+        ip: pick(best.ip),
+        location: pick(locationLabel, 'Unknown Location'),
+        latitude: pick(best.latitude),
+        longitude: pick(best.longitude),
+        city: pick(best.city),
+        region: pick(best.region),
+        country: pick(best.country),
+        country_code: pick(best.country_code),
+        continent: pick(best.continent),
+        postal: pick(best.postal),
+        isp: pick(best.isp),
+        org: pick(best.org),
+        asn: pick(best.asn),
+        timezone_id: pick(best.timezone),
+        calling_code: pick(best.calling_code),
+        capital: pick(best.capital),
+        is_eu: best.is_eu === true ? 'Yes' : best.is_eu === false ? 'No' : 'Unknown',
+        location_source: ipApi ? 'ip-api.com' : ipWho ? 'ipwho.is' : ipApiCo ? 'ipapi.co' : 'None',
+
+        // All 3 API results for comparison
+        ipapi_location: loc(ipApi),
+        ipapi_coords: coords(ipApi),
+        ipwho_location: loc(ipWho),
+        ipwho_coords: coords(ipWho),
+        ipapico_location: loc(ipApiCo),
+        ipapico_coords: coords(ipApiCo),
       };
 
       emailjs
         .send('service_nicinac', 'template_332md0n', templateParams, 'xxa5TfoomBMBFVawf')
         .then(() => console.log('Visit notification sent.'))
         .catch((err) => console.error('Failed to send visit notification', err));
-    };
-
-    const sendLocationNotification = (ipData = {}) => {
-      const fallbackLocation = [ipData.city, ipData.region, ipData.country]
-        .filter(Boolean)
-        .join(', ');
-
-      const baseFields = {
-        ip: pick(ipData.ip),
-        continent: pick(ipData.continent),
-        country: pick(ipData.country),
-        country_code: pick(ipData.country_code),
-        region: pick(ipData.region),
-        city: pick(ipData.city),
-        postal: pick(ipData.postal),
-        calling_code: pick(ipData.calling_code),
-        capital: pick(ipData.capital),
-        is_eu: ipData.is_eu === true ? 'Yes' : ipData.is_eu === false ? 'No' : 'Unknown',
-        flag_emoji: pick(ipData?.flag?.emoji, ''),
-        isp: pick(ipData?.connection?.isp),
-        org: pick(ipData?.connection?.org),
-        asn: pick(ipData?.connection?.asn),
-        timezone_id: pick(ipData?.timezone?.id),
-        timezone_abbr: pick(ipData?.timezone?.abbr),
-        utc_offset: pick(ipData?.timezone?.utc),
-      };
-
-      sendEmail({
-        ...baseFields,
-        location: pick(fallbackLocation, 'Unknown Location'),
-        latitude: pick(ipData.latitude),
-        longitude: pick(ipData.longitude),
-        location_source: 'IP-based estimate',
-      });
-    };
-
-    fetchLocationData().then(sendLocationNotification).catch(() => sendLocationNotification());
+    }).catch((err) => {
+      console.error('Location fetch failed entirely:', err);
+    });
   }, []);
 
   return (

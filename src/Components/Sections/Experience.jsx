@@ -29,7 +29,7 @@ const experience = [
         role: 'Java Developer Intern',
         tag: 'Internship',
         tagClass: 'tag-sky',
-        desc: '1-month intensive internship focused on Java development, object-oriented programming, and building real-world projects under mentorship.',
+        desc: '2 months intensive internship focused on Java development, object-oriented programming, and building real-world projects under mentorship.',
         accent: '#38bdf8',
     },
 ];
