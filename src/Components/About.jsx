@@ -1,7 +1,6 @@
 import React, { useEffect } from 'react';
-import AOS from 'aos';
-import 'aos/dist/aos.css';
-import './CSS/about.css';
+import { useLocation } from 'react-router-dom';
+import './CSS/portfolio.css';
 
 import Navbar from './Sections/Navbar';
 import Hero from './Sections/Hero';
@@ -13,9 +12,15 @@ import Contact from './Sections/Contact';
 import Footer from './Sections/Footer';
 
 export default function About() {
+    const { hash } = useLocation();
+
     useEffect(() => {
-        AOS.init({ duration: 800, once: true, offset: 100, easing: 'ease-out-quart' });
-    }, []);
+        if (!hash) return;
+        const target = document.getElementById(hash.slice(1));
+        if (target) {
+            target.scrollIntoView({ behavior: 'smooth' });
+        }
+    }, [hash]);
 
     return (
         <div className="du-root">

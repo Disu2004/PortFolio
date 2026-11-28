@@ -1,59 +1,28 @@
 import React, { useEffect } from 'react';
-import AOS from 'aos';
-import 'aos/dist/aos.css';
-import './CSS/about.css'; // Reuses your global theme
+import { Link } from 'react-router-dom';
+import './CSS/portfolio.css';
 
 export default function NotFound() {
     useEffect(() => {
-        AOS.init({
-            duration: 1200,
-            once: true,
-        });
+        try {
+            const saved = localStorage.getItem('du-theme') || 'light';
+            document.documentElement.setAttribute('data-theme', saved);
+        } catch {
+            document.documentElement.setAttribute('data-theme', 'light');
+        }
     }, []);
 
     return (
-        <section className="about-section">
-            <div
-                style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    textAlign: 'center',
-                    justifyContent: 'center',
-                    height: '80vh',
-                    color: '#ffffff'
-                }}
-            >
-                <h1
-                    data-aos="zoom-in"
-                    style={{
-                        fontSize: '6rem',
-                        color: '#00ffc8',
-                        fontWeight: 'bold',
-                        marginBottom: '20px',
-                    }}
-                >
-                    404
-                </h1>
-                <h2 data-aos="fade-up" data-aos-delay="300" style={{ fontSize: '2rem', marginBottom: '10px' }}>
-                    Page Not Found
-                </h2>
-                <p
-                    data-aos="fade-up"
-                    data-aos-delay="500"
-                    style={{ fontSize: '1rem', color: '#bbb', maxWidth: '500px', marginBottom: '30px' }}
-                >
-                    The page you’re looking for doesn’t exist or has been moved.
-                </p>
-                <a
-                    href="/"
-                    className="resume-btn"
-                    data-aos="zoom-in-up"
-                    data-aos-delay="700"
-                >
-                    Back to Home
-                </a>
-            </div>
-        </section>
+        <main className="du-notfound">
+            <span className="du-eyebrow">Error 404</span>
+            <h1 className="du-notfound__code">404</h1>
+            <h2 className="du-notfound__title">Page not <em>found</em></h2>
+            <p className="du-notfound__desc">
+                The page you’re looking for doesn’t exist or has been moved.
+            </p>
+            <Link to="/" className="du-btn du-btn--primary">
+                Back to Home <i>→</i>
+            </Link>
+        </main>
     );
 }
