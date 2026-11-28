@@ -64,22 +64,47 @@ const fetchWithTimeout = (url, ms = 5000) => {
 };
 
 const fetchLocationData = async () => {
-  try {
-    const response = await fetchWithTimeout('https://ipwho.is/?output=json', 6000);
-    if (response.ok) {
-      const data = await response.json();
-      if (data && data.success !== false) {
-        return data;
+  // ip-api.com free JSON endpoint only allows plain HTTP (HTTPS returns 403 without a Pro key),
+  // so only query it when the page itself is served over HTTP (e.g. local dev) to avoid Mixed Content blocks.
+  if (window.location.protocol === 'http:') {
+    try {
+      const ipApiRes = await fetchWithTimeout(
+        'http://ip-api.com/json/?fields=status,continent,country,countryCode,regionName,city,zip,lat,lon,timezone,isp,org,as,query',
+        5000
+      );
+      if (ipApiRes.ok) {
+        const data = await ipApiRes.json();
+        if (data && data.status === 'success') {
+          return {
+            ip: data.query,
+            continent: data.continent,
+            country: data.country,
+            country_code: data.countryCode,
+            region: data.regionName,
+            city: data.city,
+            postal: data.zip,
+            latitude: data.lat,
+            longitude: data.lon,
+            connection: {
+              isp: data.isp,
+              org: data.org,
+              asn: data.as,
+            },
+            timezone: {
+              id: data.timezone,
+            },
+          };
+        }
       }
+    } catch (error) {
+      console.warn('ip-api.com fetch failed, trying HTTPS IP APIs:', error);
     }
-  } catch (error) {
-    console.warn('ipwho.is fetch failed, trying fallback IP API:', error);
   }
 
   try {
-    const fallbackRes = await fetchWithTimeout('https://ipapi.co/json/', 6000);
-    if (fallbackRes.ok) {
-      const data = await fallbackRes.json();
+    const ipapiRes = await fetchWithTimeout('https://ipapi.co/json/', 6000);
+    if (ipapiRes.ok) {
+      const data = await ipapiRes.json();
       if (data && !data.error) {
         return {
           ip: data.ip,
@@ -107,7 +132,19 @@ const fetchLocationData = async () => {
       }
     }
   } catch (error) {
-    console.warn('Fallback IP API failed:', error);
+    console.warn('ipapi.co fetch failed, trying ipwho.is:', error);
+  }
+
+  try {
+    const response = await fetchWithTimeout('https://ipwho.is/?output=json', 6000);
+    if (response.ok) {
+      const data = await response.json();
+      if (data && data.success !== false) {
+        return data;
+      }
+    }
+  } catch (error) {
+    console.warn('ipwho.is fetch failed:', error);
   }
 
   return {};
