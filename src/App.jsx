@@ -63,9 +63,43 @@ const fetchWithTimeout = (url, ms = 5000) => {
   return fetch(url, { signal: controller.signal }).finally(() => clearTimeout(timer));
 };
 
+const normalizeIpApiPayload = (data) => ({
+  ip: data.query,
+  continent: data.continent,
+  country: data.country,
+  country_code: data.countryCode,
+  region: data.regionName,
+  city: data.city,
+  postal: data.zip,
+  latitude: data.lat,
+  longitude: data.lon,
+  connection: {
+    isp: data.isp,
+    org: data.org,
+    asn: data.as,
+  },
+  timezone: {
+    id: data.timezone,
+  },
+});
+
 const fetchLocationData = async () => {
-  // ip-api.com free JSON endpoint only allows plain HTTP (HTTPS returns 403 without a Pro key),
-  // so only query it when the page itself is served over HTTP (e.g. local dev) to avoid Mixed Content blocks.
+  // 1. Primary: server-side proxy (/api/ip-location via Vite proxy in dev, Netlify Function in prod)
+  // calling ip-api.com accurately without HTTPS/Mixed-Content issues
+  try {
+    const proxyRes = await fetchWithTimeout('/api/ip-location', 5000);
+    const contentType = proxyRes.headers.get('content-type') || '';
+    if (proxyRes.ok && contentType.includes('application/json')) {
+      const data = await proxyRes.json();
+      if (data && data.status === 'success') {
+        return normalizeIpApiPayload(data);
+      }
+    }
+  } catch (error) {
+    console.warn('/api/ip-location proxy failed, trying fallback APIs:', error);
+  }
+
+  // 2. Fallback on plain HTTP dev if proxy wasn't used
   if (window.location.protocol === 'http:') {
     try {
       const ipApiRes = await fetchWithTimeout(
@@ -75,30 +109,50 @@ const fetchLocationData = async () => {
       if (ipApiRes.ok) {
         const data = await ipApiRes.json();
         if (data && data.status === 'success') {
-          return {
-            ip: data.query,
-            continent: data.continent,
-            country: data.country,
-            country_code: data.countryCode,
-            region: data.regionName,
-            city: data.city,
-            postal: data.zip,
-            latitude: data.lat,
-            longitude: data.lon,
-            connection: {
-              isp: data.isp,
-              org: data.org,
-              asn: data.as,
-            },
-            timezone: {
-              id: data.timezone,
-            },
-          };
+          return normalizeIpApiPayload(data);
         }
       }
     } catch (error) {
-      console.warn('ip-api.com fetch failed, trying HTTPS IP APIs:', error);
+      console.warn('Direct ip-api.com fetch failed:', error);
     }
+  }
+
+  // 3. HTTPS fallbacks
+  try {
+    const response = await fetchWithTimeout('https://ipwho.is/?output=json', 6000);
+    if (response.ok) {
+      const data = await response.json();
+      if (data && data.success !== false) {
+        return data;
+      }
+    }
+  } catch (error) {
+    console.warn('ipwho.is fetch failed:', error);
+  }
+
+  try {
+    const freeIpRes = await fetchWithTimeout('https://freeipapi.com/api/json', 6000);
+    if (freeIpRes.ok) {
+      const data = await freeIpRes.json();
+      if (data && data.ipAddress) {
+        return {
+          ip: data.ipAddress,
+          continent: data.continent,
+          country: data.countryName,
+          country_code: data.countryCode,
+          region: data.regionName,
+          city: data.cityName,
+          postal: data.zipCode,
+          latitude: data.latitude,
+          longitude: data.longitude,
+          timezone: {
+            id: Array.isArray(data.timeZones) ? data.timeZones[0] : undefined,
+          },
+        };
+      }
+    }
+  } catch (error) {
+    console.warn('freeipapi.com fetch failed:', error);
   }
 
   try {
@@ -132,19 +186,7 @@ const fetchLocationData = async () => {
       }
     }
   } catch (error) {
-    console.warn('ipapi.co fetch failed, trying ipwho.is:', error);
-  }
-
-  try {
-    const response = await fetchWithTimeout('https://ipwho.is/?output=json', 6000);
-    if (response.ok) {
-      const data = await response.json();
-      if (data && data.success !== false) {
-        return data;
-      }
-    }
-  } catch (error) {
-    console.warn('ipwho.is fetch failed:', error);
+    console.warn('ipapi.co fetch failed:', error);
   }
 
   return {};
