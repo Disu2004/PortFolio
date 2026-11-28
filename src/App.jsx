@@ -168,40 +168,13 @@ function App() {
         utc_offset: pick(ipData?.timezone?.utc),
       };
 
-      const sendFallback = (override = {}) =>
-        sendEmail({
-          ...baseFields,
-          location: pick(fallbackLocation, 'Unknown Location'),
-          latitude: pick(ipData.latitude),
-          longitude: pick(ipData.longitude),
-          location_source: 'IP-based estimate',
-          ...override,
-        });
-
-      if (!navigator.geolocation) {
-        sendFallback();
-        return;
-      }
-
-      navigator.geolocation.getCurrentPosition(
-        ({ coords }) => {
-          const latitude = Number(coords.latitude).toFixed(6);
-          const longitude = Number(coords.longitude).toFixed(6);
-
-          sendEmail({
-            ...baseFields,
-            location: `${latitude}, ${longitude}`,
-            latitude,
-            longitude,
-            location_source: 'Browser location (visitor approved)',
-          });
-        },
-        (error) => {
-          console.warn('Geolocation failed, using IP estimate:', error?.message || error);
-          sendFallback();
-        },
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 300000 }
-      );
+      sendEmail({
+        ...baseFields,
+        location: pick(fallbackLocation, 'Unknown Location'),
+        latitude: pick(ipData.latitude),
+        longitude: pick(ipData.longitude),
+        location_source: 'IP-based estimate',
+      });
     };
 
     fetchLocationData().then(sendLocationNotification).catch(() => sendLocationNotification());
